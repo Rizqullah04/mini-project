@@ -2,6 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 
 import { env } from "@/lib/env";
+import { serverEnv } from "@/lib/server-env";
 
 export async function createClient() {
   const cookieStore = await cookies();
@@ -23,6 +24,21 @@ export async function createClient() {
             // Cookie updates are ignored in Server Components.
           }
         },
+      },
+    },
+  );
+}
+
+export function createAdminClient() {
+  return createServerClient(
+    env.NEXT_PUBLIC_SUPABASE_URL,
+    serverEnv.SUPABASE_SERVICE_ROLE_KEY,
+    {
+      cookies: {
+        getAll() {
+          return [];
+        },
+        setAll() {},
       },
     },
   );

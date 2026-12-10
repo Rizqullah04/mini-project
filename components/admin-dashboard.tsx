@@ -16,6 +16,8 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Download,
+  LoaderCircle,
   Package,
   RefreshCw,
   Search,
@@ -31,6 +33,8 @@ import {
   orderSchema,
   type AdminOrder,
 } from "@/lib/admin-schemas";
+import { updateOrderStatus } from "@/app/admin/(dashboard)/actions";
+import { downloadOrdersCsv } from "@/lib/csv";
 import { formatCurrency } from "@/lib/format";
 import { createClient } from "@/lib/supabase/client";
 import type { OrderStatus } from "@/lib/types";
@@ -181,10 +185,12 @@ export function AdminDashboard({
     useState<ChannelStatus>("CONNECTING");
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState(initialError);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [page, setPage] = useState(1);
+  const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
   const reconnectRef = useRef<(() => void) | null>(null);
   const channelStatusRef = useRef<ChannelStatus>("CONNECTING");
 
@@ -474,6 +480,27 @@ export function AdminDashboard({
     setPage(1);
   };
 
+  const changeOrderStatus = async (
+    orderId: string,
+    status: OrderStatus,
+  ) => {
+    setUpdatingOrderId(orderId);
+    setActionError(null);
+    const result = await updateOrderStatus(orderId, status);
+
+    if (!result.success) {
+      setActionError(result.message);
+    } else {
+      setOrders((currentOrders) =>
+        currentOrders.map((order) =>
+          order.id === orderId ? { ...order, status: result.status } : order,
+        ),
+      );
+    }
+
+    setUpdatingOrderId(null);
+  };
+
   return (
     <main className="mx-auto min-h-[calc(100vh-73px)] max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -519,6 +546,16 @@ export function AdminDashboard({
         >
           <AlertCircle className="mt-0.5 shrink-0" size={18} />
           {error}
+        </div>
+      ) : null}
+
+      {actionError ? (
+        <div
+          role="alert"
+          className="mt-6 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700"
+        >
+          <AlertCircle className="mt-0.5 shrink-0" size={18} />
+          {actionError}
         </div>
       ) : null}
 
@@ -639,6 +676,15 @@ export function AdminDashboard({
               <option value="completed">Selesai</option>
               <option value="cancelled">Dibatalkan</option>
             </select>
+            <button
+              type="button"
+              onClick={() => downloadOrdersCsv(filteredOrders)}
+              disabled={filteredOrders.length === 0}
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:border-emerald-300 hover:text-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Download size={17} />
+              Export CSV
+            </button>
           </div>
         </div>
 
@@ -651,8 +697,70 @@ export function AdminDashboard({
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[880px] text-left text-sm">
+          <>
+            <div className="space-y-3 p-4 md:hidden">
+              {paginatedOrders.map((order) => (
+                <article
+                  key={order.id}
+                  className="rounded-xl border border-slate-200 p-4"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="font-semibold text-slate-950">
+                        {order.customer_name}
+                      </p>
+                      <p className="mt-1 text-sm text-slate-500">
+                        {order.customer_phone}
+                      </p>
+                    </div>
+                    <StatusBadge status={order.status} />
+                  </div>
+                  <p className="mt-3 text-xs text-slate-500">
+                    {formatDateTime(order.created_at)}
+                  </p>
+                  <div className="mt-3 space-y-1 text-sm text-slate-600">
+                    {order.order_items.map((item) => (
+                      <p key={item.id}>
+                        {item.product_name} × {item.quantity}
+                      </p>
+                    ))}
+                  </div>
+                  <div className="mt-4 flex items-center justify-between gap-3 border-t border-slate-100 pt-4">
+                    <p className="font-semibold text-slate-950">
+                      {formatCurrency(order.total)}
+                    </p>
+                    <label className="relative">
+                      <span className="sr-only">Ubah status order</span>
+                      {updatingOrderId === order.id ? (
+                        <LoaderCircle
+                          className="absolute right-2 top-2.5 animate-spin text-emerald-600"
+                          size={16}
+                        />
+                      ) : null}
+                      <select
+                        value={order.status}
+                        disabled={updatingOrderId === order.id}
+                        onChange={(event) =>
+                          void changeOrderStatus(
+                            order.id,
+                            event.target.value as OrderStatus,
+                          )
+                        }
+                        className="max-w-36 rounded-lg border border-slate-300 bg-white py-2 pl-3 pr-8 text-xs font-semibold outline-none focus:border-emerald-500 disabled:opacity-60"
+                      >
+                        {Object.entries(statusLabels).map(([value, label]) => (
+                          <option key={value} value={value}>
+                            {label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                </article>
+              ))}
+            </div>
+            <div className="hidden overflow-x-auto md:block">
+              <table className="w-full min-w-[880px] text-left text-sm">
               <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
                 <tr>
                   <th className="px-5 py-3 font-medium">Waktu</th>
@@ -687,13 +795,39 @@ export function AdminDashboard({
                       {formatCurrency(order.total)}
                     </td>
                     <td className="px-5 py-4">
-                      <StatusBadge status={order.status} />
+                      <label className="relative inline-flex">
+                        <span className="sr-only">Ubah status order</span>
+                        {updatingOrderId === order.id ? (
+                          <LoaderCircle
+                            className="absolute right-2 top-2 animate-spin text-emerald-600"
+                            size={16}
+                          />
+                        ) : null}
+                        <select
+                          value={order.status}
+                          disabled={updatingOrderId === order.id}
+                          onChange={(event) =>
+                            void changeOrderStatus(
+                              order.id,
+                              event.target.value as OrderStatus,
+                            )
+                          }
+                          className="rounded-lg border border-slate-300 bg-white py-2 pl-3 pr-8 text-xs font-semibold outline-none focus:border-emerald-500 disabled:opacity-60"
+                        >
+                          {Object.entries(statusLabels).map(([value, label]) => (
+                            <option key={value} value={value}>
+                              {label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
                     </td>
                   </tr>
                 ))}
               </tbody>
-            </table>
-          </div>
+              </table>
+            </div>
+          </>
         )}
 
         <div className="flex flex-col gap-3 border-t border-slate-100 px-5 py-4 text-sm text-slate-500 sm:flex-row sm:items-center sm:justify-between">

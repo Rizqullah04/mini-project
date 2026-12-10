@@ -6,8 +6,9 @@ berbasis Next.js, Supabase, dan Tailwind CSS.
 ## Setup lokal
 
 1. Salin `.env.example` menjadi `.env.local`.
-2. Isi `NEXT_PUBLIC_SUPABASE_URL` dan `NEXT_PUBLIC_SUPABASE_ANON_KEY` dari
-   project Supabase.
+2. Isi `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, dan
+   `SUPABASE_SERVICE_ROLE_KEY` dari project Supabase. Jangan pernah mengekspos
+   service-role key melalui variabel `NEXT_PUBLIC_*`.
 3. Jalankan schema database:
 
    ```bash

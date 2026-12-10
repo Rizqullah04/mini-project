@@ -32,3 +32,16 @@ export const orderSchema = orderBaseSchema.extend({
 });
 
 export type AdminOrder = z.infer<typeof orderSchema>;
+
+export const productAdminSchema = z.object({
+  id: z.uuid(),
+  name: z.string().trim().min(3).max(120),
+  description: z.string().trim().max(500),
+  price: z.coerce.number().int().nonnegative(),
+  image_url: z.url(),
+  stock: z.coerce.number().int().nonnegative().max(999999),
+  is_active: z.boolean(),
+  created_at: z.string(),
+});
+
+export type AdminProduct = z.infer<typeof productAdminSchema>;
