@@ -10,7 +10,7 @@ export const orderStatusSchema = z.enum([
 export const orderItemSchema = z.object({
   id: z.uuid(),
   order_id: z.uuid(),
-  product_id: z.uuid(),
+  product_id: z.uuid().nullable(),
   product_name: z.string(),
   unit_price: z.coerce.number().nonnegative(),
   quantity: z.coerce.number().int().positive(),
@@ -36,9 +36,15 @@ export type AdminOrder = z.infer<typeof orderSchema>;
 export const productAdminSchema = z.object({
   id: z.uuid(),
   name: z.string().trim().min(3).max(120),
-  description: z.string().trim().max(500),
+  description: z.string().nullish().transform((value) => value ?? ""),
   price: z.coerce.number().int().nonnegative(),
-  image_url: z.url(),
+  image_url: z
+    .string()
+    .url()
+    .nullish()
+    .transform(
+      (value) => value ?? "https://placehold.co/600x400?text=Produk",
+    ),
   stock: z.coerce.number().int().nonnegative().max(999999),
   is_active: z.boolean(),
   created_at: z.string(),

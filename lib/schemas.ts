@@ -3,9 +3,15 @@ import { z } from "zod";
 export const productSchema = z.object({
   id: z.uuid(),
   name: z.string().min(1),
-  description: z.string(),
+  description: z.string().nullish().transform((value) => value ?? ""),
   price: z.number().nonnegative(),
-  image_url: z.string().url(),
+  image_url: z
+    .string()
+    .url()
+    .nullish()
+    .transform(
+      (value) => value ?? "https://placehold.co/600x400?text=Produk",
+    ),
   stock: z.number().int().nonnegative(),
   is_active: z.boolean(),
 });
@@ -35,7 +41,7 @@ export const orderReceiptSchema = z.object({
   total: z.number().nonnegative(),
   items: z.array(
     z.object({
-      productId: z.uuid(),
+      productId: z.string().min(1),
       productName: z.string(),
       unitPrice: z.number().nonnegative(),
       quantity: z.number().int().positive(),

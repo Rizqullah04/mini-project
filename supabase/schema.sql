@@ -1,221 +1,216 @@
+-- =====================================================================
+-- supabase/schema.sql
+-- Skema toko sederhana: products, orders, order_items
+-- Aman dijalankan ulang (idempotent) di Supabase SQL Editor.
+-- =====================================================================
+
 create extension if not exists pgcrypto;
 
+-- ---------------------------------------------------------------------
+-- 1. TABEL
+-- ---------------------------------------------------------------------
+
 create table if not exists public.products (
-  id uuid primary key default gen_random_uuid(),
-  name text not null,
-  description text not null default '',
-  price bigint not null check (price >= 0),
-  image_url text not null,
-  stock integer not null default 0 check (stock >= 0),
-  is_active boolean not null default true,
-  created_at timestamptz not null default now()
+  id          uuid primary key default gen_random_uuid(),
+  name        text not null,
+  description text,
+  price       integer not null check (price >= 0),
+  image_url   text,
+  stock       integer not null default 0 check (stock >= 0),
+  is_active   boolean not null default true,
+  created_at  timestamptz not null default now()
 );
 
 create table if not exists public.orders (
-  id uuid primary key default gen_random_uuid(),
-  customer_name text not null,
+  id             uuid primary key default gen_random_uuid(),
+  customer_name  text not null,
   customer_phone text not null,
-  notes text not null default '',
-  total bigint not null check (total >= 0),
-  status text not null default 'pending'
-    check (status in ('pending', 'processing', 'completed', 'cancelled')),
-  created_at timestamptz not null default now()
+  notes          text,
+  total          bigint not null default 0 check (total >= 0),
+  status         text not null default 'pending'
+                 check (status in ('pending', 'processing', 'completed', 'cancelled')),
+  created_at     timestamptz not null default now()
 );
 
 create table if not exists public.order_items (
-  id uuid primary key default gen_random_uuid(),
-  order_id uuid not null references public.orders(id) on delete cascade,
-  product_id uuid not null references public.products(id),
+  id           uuid primary key default gen_random_uuid(),
+  order_id     uuid not null references public.orders(id) on delete cascade,
+  product_id   uuid references public.products(id) on delete set null,
   product_name text not null,
-  unit_price bigint not null check (unit_price >= 0),
-  quantity integer not null check (quantity > 0),
-  subtotal bigint not null check (subtotal >= 0)
+  unit_price   integer not null check (unit_price >= 0),
+  quantity     integer not null check (quantity > 0),
+  subtotal     bigint not null check (subtotal >= 0)
 );
 
-alter table public.products enable row level security;
-alter table public.orders enable row level security;
-alter table public.order_items enable row level security;
+create index if not exists order_items_order_id_idx on public.order_items(order_id);
+create index if not exists orders_created_at_idx    on public.orders(created_at desc);
+create index if not exists products_active_idx      on public.products(is_active);
 
-drop policy if exists "Public can read active products" on public.products;
-create policy "Public can read active products"
-on public.products for select
-to anon, authenticated
-using (is_active);
-
-drop policy if exists "Admins can read orders" on public.orders;
-create policy "Admins can read orders"
-on public.orders for select
-to authenticated
-using (auth.uid() is not null);
-
-drop policy if exists "Admins can read order items" on public.order_items;
-create policy "Admins can read order items"
-on public.order_items for select
-to authenticated
-using (auth.uid() is not null);
+-- ---------------------------------------------------------------------
+-- 2. FUNCTION create_order
+--    Contoh p_items: [{"product_id": "uuid...", "quantity": 2}, ...]
+--    Total dihitung dari harga di database, bukan dari client.
+--    Seluruh isi function berjalan dalam satu transaksi.
+-- ---------------------------------------------------------------------
 
 create or replace function public.create_order(
-  p_customer_name text,
+  p_customer_name  text,
   p_customer_phone text,
-  p_notes text,
-  p_items jsonb
+  p_items          jsonb,
+  p_notes          text default null
 )
-returns jsonb
+returns uuid
 language plpgsql
 security definer
-set search_path = ''
+set search_path = public
 as $$
 declare
   v_order_id uuid;
-  v_total bigint := 0;
-  v_item jsonb;
-  v_product_id uuid;
-  v_quantity integer;
-  v_product record;
-  v_items jsonb := '[]'::jsonb;
+  v_total    bigint := 0;
+  r          record;
+  v_product  public.products%rowtype;
 begin
-  if char_length(trim(p_customer_name)) < 3
-    or char_length(trim(p_customer_name)) > 100
-    or trim(p_customer_phone) !~ '^(\+62|62|0)8[1-9][0-9]{6,10}$'
-    or char_length(coalesce(p_notes, '')) > 500 then
-    raise exception 'Invalid customer data';
+  if coalesce(trim(p_customer_name), '') = '' then
+    raise exception 'Nama pelanggan wajib diisi';
+  end if;
+  if coalesce(trim(p_customer_phone), '') = '' then
+    raise exception 'Nomor HP pelanggan wajib diisi';
   end if;
 
-  if p_items is null or jsonb_typeof(p_items) <> 'array' then
-    raise exception 'EMPTY_CART';
+  if p_items is null or jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) = 0 then
+    raise exception 'Daftar item tidak boleh kosong';
+  end if;
+  if exists (
+    select 1 from jsonb_array_elements(p_items) e
+    where (e->>'product_id') is null
+       or (e->>'quantity') is null
+       or (e->>'quantity')::int <= 0
+  ) then
+    raise exception 'Setiap item wajib punya product_id dan quantity > 0';
   end if;
 
-  if jsonb_array_length(p_items) = 0 then
-    raise exception 'EMPTY_CART';
-  end if;
-
-  if jsonb_array_length(p_items) > 50 then
-    raise exception 'Too many items';
-  end if;
-
-  for v_item in select * from jsonb_array_elements(p_items)
+  for r in
+    select (e->>'product_id')::uuid as product_id,
+           sum((e->>'quantity')::int)::int as qty
+    from jsonb_array_elements(p_items) e
+    group by 1
   loop
-    begin
-      v_product_id := (v_item ->> 'product_id')::uuid;
-      v_quantity := (v_item ->> 'quantity')::integer;
-    exception when others then
-      raise exception 'Invalid item';
-    end;
-
-    if v_quantity is null or v_quantity <= 0 or v_quantity > 99 then
-      raise exception 'Invalid quantity';
-    end if;
-
-    select id, name, price, stock
-    into v_product
+    select * into v_product
     from public.products
-    where id = v_product_id and is_active
+    where id = r.product_id
     for update;
 
-    if not found then
-      raise exception 'OUT_OF_STOCK:Produk tidak tersedia.';
+    if not found or not v_product.is_active then
+      raise exception 'Produk % tidak ditemukan atau tidak aktif', r.product_id;
+    end if;
+    if v_product.stock < r.qty then
+      raise exception 'Stok "%" tidak cukup (sisa %)', v_product.name, v_product.stock;
     end if;
 
-    if v_product.stock < v_quantity then
-      raise exception 'OUT_OF_STOCK:Stok % tidak mencukupi. Tersedia %.', v_product.name, v_product.stock;
-    end if;
-
-    update public.products
-    set stock = stock - v_quantity
-    where id = v_product_id;
-
-    v_total := v_total + v_product.price * v_quantity;
-    v_items := v_items || jsonb_build_object(
-      'product_id', v_product.id,
-      'product_name', v_product.name,
-      'unit_price', v_product.price,
-      'quantity', v_quantity,
-      'subtotal', v_product.price * v_quantity
-    );
+    v_total := v_total + (v_product.price::bigint * r.qty);
   end loop;
 
-  insert into public.orders (
-    customer_name,
-    customer_phone,
-    notes,
-    total
-  )
-  values (
-    trim(p_customer_name),
-    trim(p_customer_phone),
-    coalesce(trim(p_notes), ''),
-    v_total
-  )
+  insert into public.orders (customer_name, customer_phone, notes, total)
+  values (trim(p_customer_name), trim(p_customer_phone), nullif(trim(p_notes), ''), v_total)
   returning id into v_order_id;
 
-  insert into public.order_items (
-    order_id,
-    product_id,
-    product_name,
-    unit_price,
-    quantity,
-    subtotal
-  )
-  select
-    v_order_id,
-    (item ->> 'product_id')::uuid,
-    item ->> 'product_name',
-    (item ->> 'unit_price')::bigint,
-    (item ->> 'quantity')::integer,
-    (item ->> 'subtotal')::bigint
-  from jsonb_array_elements(v_items) as item;
+  for r in
+    select (e->>'product_id')::uuid as product_id,
+           sum((e->>'quantity')::int)::int as qty
+    from jsonb_array_elements(p_items) e
+    group by 1
+  loop
+    insert into public.order_items (order_id, product_id, product_name, unit_price, quantity, subtotal)
+    select v_order_id, p.id, p.name, p.price, r.qty, p.price::bigint * r.qty
+    from public.products p
+    where p.id = r.product_id;
 
-  return jsonb_build_object(
-    'order_id', v_order_id,
-    'customer_name', trim(p_customer_name),
-    'customer_phone', trim(p_customer_phone),
-    'notes', coalesce(trim(p_notes), ''),
-    'total', v_total,
-    'items', v_items
-  );
+    update public.products
+    set stock = stock - r.qty
+    where id = r.product_id;
+  end loop;
+
+  return v_order_id;
 end;
 $$;
 
-revoke all on function public.create_order(text, text, text, jsonb) from public;
-grant execute on function public.create_order(text, text, text, jsonb) to anon, authenticated;
+revoke all on function public.create_order(text, text, jsonb, text) from public;
+grant execute on function public.create_order(text, text, jsonb, text) to anon, authenticated;
+
+-- ---------------------------------------------------------------------
+-- 3. ROW LEVEL SECURITY
+-- ---------------------------------------------------------------------
+
+alter table public.products    enable row level security;
+alter table public.orders      enable row level security;
+alter table public.order_items enable row level security;
+
+drop policy if exists "Publik baca produk aktif" on public.products;
+create policy "Publik baca produk aktif"
+  on public.products for select
+  to anon, authenticated
+  using (is_active = true);
+
+drop policy if exists "Admin kelola produk" on public.products;
+create policy "Admin kelola produk"
+  on public.products for all
+  to authenticated
+  using (true)
+  with check (true);
+
+drop policy if exists "Admin baca orders" on public.orders;
+create policy "Admin baca orders"
+  on public.orders for select
+  to authenticated
+  using (true);
+
+drop policy if exists "Admin update orders" on public.orders;
+create policy "Admin update orders"
+  on public.orders for update
+  to authenticated
+  using (true)
+  with check (true);
+
+drop policy if exists "Admin baca order_items" on public.order_items;
+create policy "Admin baca order_items"
+  on public.order_items for select
+  to authenticated
+  using (true);
+
+-- ---------------------------------------------------------------------
+-- 4. REALTIME
+-- ---------------------------------------------------------------------
 
 do $$
 begin
   if not exists (
-    select 1
-    from pg_publication_tables
-    where pubname = 'supabase_realtime'
-      and schemaname = 'public'
-      and tablename = 'orders'
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'orders'
   ) then
     alter publication supabase_realtime add table public.orders;
   end if;
 
   if not exists (
-    select 1
-    from pg_publication_tables
-    where pubname = 'supabase_realtime'
-      and schemaname = 'public'
-      and tablename = 'order_items'
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'order_items'
   ) then
     alter publication supabase_realtime add table public.order_items;
   end if;
-end;
-$$;
+end $$;
 
-insert into public.products (name, description, price, image_url, stock)
-values
-  ('Kopi Arabika', 'Kopi bubuk arabika dengan rasa cokelat dan karamel.', 85000, 'https://images.unsplash.com/photo-1447933601403-0c6688de566e?auto=format&fit=crop&w=900&q=80', 18),
-  ('Teh Hijau', 'Teh hijau pilihan dengan aroma lembut dan segar.', 52000, 'https://images.unsplash.com/photo-1594631252845-29fc4cc8cde9?auto=format&fit=crop&w=900&q=80', 24),
-  ('Keripik Singkong', 'Camilan renyah dengan bumbu pedas manis.', 28000, 'https://images.unsplash.com/photo-1566478989037-eec170784d0b?auto=format&fit=crop&w=900&q=80', 32),
-  ('Granola Almond', 'Sarapan sehat dengan oat, madu, dan almond.', 68000, 'https://images.unsplash.com/photo-1517093157656-b9eccef91cb1?auto=format&fit=crop&w=900&q=80', 15),
-  ('Madu Murni', 'Madu murni dari lebah lokal tanpa campuran.', 95000, 'https://images.unsplash.com/photo-1587049352846-4a222e784d38?auto=format&fit=crop&w=900&q=80', 12),
-  ('Kacang Mete', 'Kacang mete panggang gurih dan renyah.', 76000, 'https://images.unsplash.com/photo-1508061253366-f7da158b6d46?auto=format&fit=crop&w=900&q=80', 20),
-  ('Sambal Bawang', 'Sambal bawang pedas dengan rasa autentik.', 35000, 'https://images.unsplash.com/photo-1473093295043-cdd812d0e601?auto=format&fit=crop&w=900&q=80', 0),
-  ('Brownies Cokelat', 'Brownies lembut dengan cokelat premium.', 58000, 'https://images.unsplash.com/photo-1606313564200-e75d5e30476c?auto=format&fit=crop&w=900&q=80', 10)
-on conflict (name) do update set
-  description = excluded.description,
-  price = excluded.price,
-  image_url = excluded.image_url,
-  stock = excluded.stock,
-  is_active = true;
+-- ---------------------------------------------------------------------
+-- 5. SEED 8 PRODUK CONTOH (hanya jika tabel masih kosong)
+-- ---------------------------------------------------------------------
+
+insert into public.products (name, description, price, image_url, stock, is_active)
+select * from (values
+  ('Kopi Susu Gula Aren', 'Espresso, susu segar, dan gula aren asli.',            18000, 'https://placehold.co/600x400?text=Kopi+Susu', 50, true),
+  ('Americano',           'Espresso dengan air panas, rasa bold dan bersih.',     15000, 'https://placehold.co/600x400?text=Americano', 40, true),
+  ('Matcha Latte',        'Matcha Jepang dengan susu segar.',                     22000, 'https://placehold.co/600x400?text=Matcha',    30, true),
+  ('Coklat Dingin',       'Coklat premium dengan es dan susu.',                   20000, 'https://placehold.co/600x400?text=Coklat',    35, true),
+  ('Teh Lemon',           'Teh melati segar dengan perasan lemon.',               12000, 'https://placehold.co/600x400?text=Teh+Lemon', 60, true),
+  ('Roti Bakar Keju',     'Roti bakar dengan mentega dan keju parut.',            17000, 'https://placehold.co/600x400?text=Roti+Bakar',25, true),
+  ('Kentang Goreng',      'Kentang goreng renyah dengan saus sambal & tomat.',    15000, 'https://placehold.co/600x400?text=Kentang',   40, true),
+  ('Nasi Goreng Spesial', 'Nasi goreng dengan telur, ayam suwir, dan kerupuk.',   25000, 'https://placehold.co/600x400?text=Nasi+Goreng',20, true)
+) as seed(name, description, price, image_url, stock, is_active)
+where not exists (select 1 from public.products);

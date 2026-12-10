@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { connection } from "next/server";
 
 import { ProductManager } from "@/components/product-manager";
 import { productAdminSchema } from "@/lib/admin-schemas";
@@ -8,6 +9,8 @@ import {
 } from "@/lib/supabase/server";
 
 export default async function ProductsPage() {
+  await connection();
+
   const supabase = await createClient();
   const {
     data: { user },

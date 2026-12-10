@@ -1,10 +1,13 @@
 import { z } from "zod";
+import { connection } from "next/server";
 
 import { AdminDashboard } from "@/components/admin-dashboard";
 import { orderSchema } from "@/lib/admin-schemas";
 import { createClient } from "@/lib/supabase/server";
 
 export default async function AdminDashboardPage() {
+  await connection();
+
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("orders")

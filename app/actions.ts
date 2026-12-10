@@ -3,7 +3,10 @@
 import { z } from "zod";
 
 import { cartItemsSchema } from "@/lib/schemas";
-import { createClient } from "@/lib/supabase/server";
+import {
+  createAdminClient,
+  createClient,
+} from "@/lib/supabase/server";
 import type { OrderReceipt } from "@/lib/types";
 
 const checkoutSchema = z.object({
@@ -20,19 +23,21 @@ const checkoutSchema = z.object({
   items: cartItemsSchema.min(1, "Keranjang tidak boleh kosong"),
 });
 
+const orderIdSchema = z.uuid();
+
 const receiptSchema = z.object({
-  order_id: z.uuid(),
+  id: z.uuid(),
   customer_name: z.string(),
   customer_phone: z.string(),
-  notes: z.string(),
-  total: z.number(),
-  items: z.array(
+  notes: z.string().nullable(),
+  total: z.coerce.number().nonnegative(),
+  order_items: z.array(
     z.object({
-      product_id: z.uuid(),
+      product_id: z.uuid().nullable(),
       product_name: z.string(),
-      unit_price: z.number(),
-      quantity: z.number(),
-      subtotal: z.number(),
+      unit_price: z.coerce.number().nonnegative(),
+      quantity: z.coerce.number().int().positive(),
+      subtotal: z.coerce.number().nonnegative(),
     }),
   ),
 });
@@ -56,6 +61,13 @@ function getErrorMessage(error: unknown) {
     }
     if (message.startsWith("EMPTY_CART")) {
       return "Keranjang tidak boleh kosong.";
+    }
+    if (
+      message.includes("Stok") ||
+      message.includes("tidak ditemukan") ||
+      message.includes("tidak aktif")
+    ) {
+      return message;
     }
   }
 
@@ -97,18 +109,42 @@ export async function createOrder(
   const { data, error } = await supabase.rpc("create_order", {
     p_customer_name: result.data.customerName,
     p_customer_phone: result.data.customerPhone,
-    p_notes: result.data.notes,
     p_items: result.data.items.map((item) => ({
       product_id: item.productId,
       quantity: item.quantity,
     })),
+    p_notes: result.data.notes,
   });
 
   if (error) {
     return { errors: { form: [getErrorMessage(error)] } };
   }
 
-  const receiptResult = receiptSchema.safeParse(data);
+  const orderIdResult = orderIdSchema.safeParse(data);
+  if (!orderIdResult.success) {
+    return {
+      errors: {
+        form: ["Respons pesanan tidak valid. Silakan hubungi toko."],
+      },
+    };
+  }
+
+  const adminSupabase = createAdminClient();
+  const { data: orderData, error: orderError } = await adminSupabase
+    .from("orders")
+    .select("*, order_items(*)")
+    .eq("id", orderIdResult.data)
+    .single();
+  const receiptResult = receiptSchema.safeParse(orderData);
+
+  if (orderError) {
+    return {
+      errors: {
+        form: ["Ringkasan pesanan gagal dimuat. Silakan hubungi toko."],
+      },
+    };
+  }
+
   if (!receiptResult.success) {
     return {
       errors: {
@@ -120,13 +156,13 @@ export async function createOrder(
   const receipt = receiptResult.data;
   return {
     receipt: {
-      orderId: receipt.order_id,
+      orderId: receipt.id,
       customerName: receipt.customer_name,
       customerPhone: receipt.customer_phone,
-      notes: receipt.notes,
+      notes: receipt.notes ?? "",
       total: receipt.total,
-      items: receipt.items.map((item) => ({
-        productId: item.product_id,
+      items: receipt.order_items.map((item, index) => ({
+        productId: item.product_id ?? `deleted-product-${index}`,
         productName: item.product_name,
         unitPrice: item.unit_price,
         quantity: item.quantity,
