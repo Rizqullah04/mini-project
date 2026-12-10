@@ -21,7 +21,7 @@ export const orderBaseSchema = z.object({
   id: z.uuid(),
   customer_name: z.string(),
   customer_phone: z.string(),
-  notes: z.string(),
+  notes: z.string().nullable(),
   total: z.coerce.number().nonnegative(),
   status: orderStatusSchema,
   created_at: z.string(),

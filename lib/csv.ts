@@ -7,8 +7,8 @@ const statusLabels = {
   cancelled: "Dibatalkan",
 } as const;
 
-function escapeCsvValue(value: string | number) {
-  let stringValue = String(value);
+function escapeCsvValue(value: string | number | null) {
+  let stringValue = String(value ?? "");
 
   if (/^[=+\-@]/.test(stringValue)) {
     stringValue = `'${stringValue}`;
