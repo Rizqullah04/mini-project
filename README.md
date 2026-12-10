@@ -1,36 +1,40 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Mini E-Commerce Quick Order
 
-## Getting Started
+Mini e-commerce dengan guest checkout, keranjang lokal, dan dashboard admin
+berbasis Next.js, Supabase, dan Tailwind CSS.
 
-First, run the development server:
+## Setup lokal
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+1. Salin `.env.example` menjadi `.env.local`.
+2. Isi `NEXT_PUBLIC_SUPABASE_URL` dan `NEXT_PUBLIC_SUPABASE_ANON_KEY` dari
+   project Supabase.
+3. Jalankan schema database:
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+   ```bash
+   # Jalankan isi supabase/schema.sql pada SQL Editor Supabase
+   ```
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+4. Install dependency dan jalankan aplikasi:
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+   ```bash
+   npm install
+   npm run dev
+   ```
 
-## Learn More
+5. Buka `http://localhost:3000`.
 
-To learn more about Next.js, take a look at the following resources:
+## Membuat user admin
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+User admin dibuat melalui Supabase Auth, bukan melalui formulir aplikasi.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+1. Buka project Supabase, lalu pilih **Authentication > Users**.
+2. Klik **Add user** atau **Invite user**.
+3. Isi email dan password yang kuat.
+4. Aktifkan **Auto Confirm User** jika ingin user langsung dapat login tanpa
+   konfirmasi email.
+5. Simpan user. Akun tersebut dapat masuk melalui
+   `http://localhost:3000/admin/login`.
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Semua route `/admin/*` dilindungi. Pengguna tanpa sesi aktif akan diarahkan ke
+halaman login, dan pengguna yang sudah login akan diarahkan dari halaman login
+ke dashboard.

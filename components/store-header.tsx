@@ -2,11 +2,17 @@
 
 import { ShoppingBag } from "lucide-react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 
 import { useCart } from "@/components/cart-provider";
 
 export function StoreHeader() {
+  const pathname = usePathname();
   const { itemCount, isHydrated } = useCart();
+
+  if (pathname.startsWith("/admin")) {
+    return null;
+  }
 
   return (
     <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/90 backdrop-blur">
