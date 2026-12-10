@@ -1,0 +1,1 @@
+Siapkan proyek untuk deploy di Vercel: pastikan build berhasil, daftar environment variable yang harus diisi, dan tulis README berisi cara menjalankan lokal, setup Supabase, dan deploy.

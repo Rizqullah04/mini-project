@@ -1,0 +1,1 @@
+Jelaskan arsitektur proyek ini secara singkat, alur data dari checkout sampai muncul real-time di dashboard, alasan pemilihan teknologi, dan 5 pertanyaan teknis yang mungkin ditanyakan interviewer beserta jawabannya.

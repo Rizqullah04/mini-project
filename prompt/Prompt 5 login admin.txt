@@ -1,0 +1,1 @@
+Buat halaman /admin/login memakai Supabase Auth (email dan password). Lindungi semua route /admin/* dengan middleware: jika belum login, redirect ke /admin/login. Tambahkan tombol logout. Beri petunjuk di README cara membuat user admin lewat Supabase dashboard.

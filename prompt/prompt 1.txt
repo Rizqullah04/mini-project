@@ -1,0 +1,4 @@
+Buat file .github/copilot-instructions.md berisi konteks proyek ini:
+Proyek: Mini E-Commerce (Quick Order) dengan Guest Checkout dan Dashboard Admin real-time.
+Stack: Next.js (App Router, TypeScript), Tailwind CSS, Supabase (Postgres, Auth, Realtime), Recharts, deploy di Vercel.
+Aturan: kode rapi dan modular, validasi input dengan zod, UI responsif mobile-first, bahasa UI Indonesia, jangan hardcode secret (pakai .env.local), tambahkan komentar singkat di bagian logika penting.

@@ -1,0 +1,8 @@
+Buat file supabase/schema.sql untuk Supabase Postgres:
+- tabel products (id, name, description, price, image_url, stock, is_active, created_at)
+- tabel orders (id, customer_name, customer_phone, notes, total, status default 'pending', created_at)
+- tabel order_items (id, order_id, product_id, product_name, unit_price, quantity, subtotal)
+- function create_order(...) yang menerima data customer dan daftar item, menghitung total di sisi server dari harga produk (bukan dari client), mengurangi stok, dan menyimpan order beserta item dalam satu transaksi
+- RLS: publik hanya boleh membaca produk aktif dan memanggil create_order; hanya user terautentikasi (admin) yang boleh membaca orders dan order_items
+- aktifkan realtime untuk tabel orders dan order_items
+- seed 8 produk contoh

@@ -1,0 +1,5 @@
+Buat halaman /admin/dashboard dengan:
+1. Kartu ringkasan: total pendapatan, jumlah order, rata-rata nilai order, jumlah order hari ini.
+2. Grafik (Recharts): penjualan per hari dan produk terlaris.
+3. Tabel rinci order (waktu, customer, item, total, status) dengan pencarian, filter status, dan pagination.
+Gunakan Supabase Realtime: saat ada order baru, tabel, kartu ringkasan, dan grafik langsung diperbarui tanpa refresh, plus notifikasi toast. Tambahkan indikator "Live" dan fallback bila koneksi realtime terputus.

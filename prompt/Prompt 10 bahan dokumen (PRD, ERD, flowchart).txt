@@ -1,0 +1,1 @@
+Berdasarkan kode proyek ini, buat: (1) PRD sederhana berisi tujuan, pengguna, fitur, dan batasan; (2) ERD dalam format Mermaid; (3) flowchart alur guest checkout dan alur dashboard admin dalam format Mermaid.

@@ -1,0 +1,1 @@
+Review seluruh kode: cari bug, celah keamanan (terutama RLS, validasi input, dan perhitungan total di server), dan bagian yang belum responsif. Perbaiki masalah yang ditemukan, lalu buat daftar skenario uji manual untuk guest checkout dan dashboard.
